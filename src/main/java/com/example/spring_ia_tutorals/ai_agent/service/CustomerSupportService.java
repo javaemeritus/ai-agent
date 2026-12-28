@@ -1,10 +1,13 @@
 package com.example.spring_ia_tutorals.ai_agent.service;
 
+import com.example.spring_ia_tutorals.ai_agent.dtos.AiSupportResponse;
 import com.example.spring_ia_tutorals.ai_agent.dtos.CustomerChatRequest;
 import com.example.spring_ia_tutorals.ai_agent.dtos.CustomerChatResponse;
+import com.example.spring_ia_tutorals.ai_agent.dtos.TokenUsage;
 import com.example.spring_ia_tutorals.ai_agent.tools.CustomerSupportTools;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -27,78 +30,133 @@ public class CustomerSupportService {
         long start = System.currentTimeMillis();
 
         String systemPrompt = """
-            You are an intelligent customer support assistant.
-
-            Your responsibilities:
-
-            1. Classify customer requests.
-            2. Identify customer sentiment.
-            3. Use available tools when business data is required.
-            4. Never invent customer or order information.
-            5. Generate clear and professional responses.
-
-            Supported categories:
-            ORDER_STATUS, BILLING, REFUND, ACCOUNT,
-            DELIVERY, GENERAL, OTHER.
-
-            Return your response in JSON format:
-
-            {
-                "category": "ORDER_STATUS",
-                "sentiment": "NEUTRAL",
-                "answer": "Your order is in transit.",
-                "nextAction": "NONE"
-            }
+                You are an intelligent customer support assistant.
+                                Your responsibilities:
+                
+                                1. Classify customer requests.
+                                2. Identify customer sentiment.
+                                3. Invoke available Java tools when business data
+                                   is required.
+                                4. Never invent customer or order information.
+                                5. Generate clear and professional responses.
+                
+                                Categories:
+                                ORDER_STATUS, BILLING, REFUND, ACCOUNT,
+                                DELIVERY, GENERAL, OTHER.
+                
+                                Sentiments:
+                                POSITIVE, NEUTRAL, NEGATIVE.
+                
+                                If information is missing, ask the customer
+                                for clarification.
+                
+                                Only report business actions that have actually
+                                been confirmed by the relevant business service.
+                                
             """;
 
         try {
-            String response = chatClient.prompt()
+            var resp = chatClient.prompt()
                     .system(systemPrompt)
-                    .user(customerChatRequest.message())
+                    .user("""
+                                Customer ID: %s
+
+                                Customer Message:
+                                %s
+                                """.formatted(
+                            customerChatRequest.customerId(),
+                            customerChatRequest.message()
+                    ))
                     .tools(supportTools)
                     .call()
-                    .content();
+                    .responseEntity(AiSupportResponse.class);
+
+            AiSupportResponse aiSupportResponse = resp.entity();
+
+            ChatResponse chatResponse = resp.response();
+
+            var usage = chatResponse.getMetadata().getUsage();
+
+            var promptTokens = usage.getPromptTokens();
+            var completionTokens = usage.getCompletionTokens();
+            var totalTokens = usage.getTotalTokens();
 
             long latency = System.currentTimeMillis() - start;
 
-            meterRegistry.counter(
-                    "support.ai.requests",
-                    "status", "success"
-            ).increment();
-
-            meterRegistry.timer(
-                    "support.ai.latency"
-            ).record(latency,
-                    java.util.concurrent.TimeUnit.MILLISECONDS);
+            recordMetrics(
+                    latency,
+                    promptTokens,
+                    completionTokens,
+                    totalTokens,
+                    "success"
+            );
 
             return new CustomerChatResponse(
                     UUID.randomUUID().toString(),
-                    "CLASSIFIED_BY_MODEL",
-                    "MODEL_DETERMINED",
-                     response,
-                    "NONE",
-                    null,
-                    latency
+                     aiSupportResponse,
+                    new TokenUsage(promptTokens, completionTokens, totalTokens),
+                    latency, false
             );
 
         } catch (Exception exception) {
             long latency =
                     System.currentTimeMillis() - start;
 
-            meterRegistry.counter(
-                    "support.ai.requests",
-                    "status", "failure"
-            ).increment();
+            recordMetrics(
+                    latency,
+                    null,
+                    null,
+                    null,
+                    "failure"
+            );
 
             return new CustomerChatResponse(
                     UUID.randomUUID().toString(),
-                    "OTHER",
-                    "NEUTRAL",
-                    "Our support assistant is temporarily unavailable. Please try again.",
-                    "RETRY",
+                    new AiSupportResponse("", "", "Our support assistant is temporarily unavailable. Please try again.", ""),
                     null,
-                    latency
+                    latency,
+                    true
             );
         }
+    }
+
+    private void recordMetrics(
+            long latency,
+            Integer promptTokens,
+            Integer completionTokens,
+            Integer totalTokens,
+            String status
+    ) {
+        meterRegistry.counter(
+                "support.ai.requests",
+                "status", status
+        ).increment();
+
+        meterRegistry.timer(
+                "support.ai.latency"
+        ).record(latency,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
+
+        if (promptTokens != null) {
+            meterRegistry.counter(
+                    "support.ai.tokens",
+                    "type", "prompt"
+            ).increment(promptTokens);
+        }
+
+        if (completionTokens != null) {
+            meterRegistry.counter(
+                    "support.ai.tokens",
+                    "type", "completionTokens"
+            ).increment(completionTokens);
+        }
+
+        if (totalTokens != null) {
+            meterRegistry.counter(
+                    "support.ai.tokens",
+                    "type", "totalTokens"
+            ).increment(totalTokens);
+        }
+
     }
 }

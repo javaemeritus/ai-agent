@@ -3,15 +3,13 @@ package com.example.spring_ia_tutorals.ai_agent.dtos;
 public record CustomerChatResponse (
         String requestId,
 
-        String category,
+        AiSupportResponse response,
 
-        String sentiment,
+        TokenUsage tokenUsage,
 
-        String answer,
+        Long latencyMs,
 
-        String nextAction,
+        boolean fallback
+) {
+}
 
-        Integer totalTokens,
-
-        Long latencyMs
-) {}
