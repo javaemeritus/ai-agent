@@ -8,6 +8,7 @@ import com.example.spring_ia_tutorals.ai_agent.tools.CustomerSupportTools;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -54,8 +55,10 @@ public class CustomerSupportService {
                                 been confirmed by the relevant business service.
                                 
             """;
+        String conversionId = customerChatRequest.customerId();
 
         try {
+
             var resp = chatClient.prompt()
                     .system(systemPrompt)
                     .user("""
@@ -67,6 +70,7 @@ public class CustomerSupportService {
                             customerChatRequest.customerId(),
                             customerChatRequest.message()
                     ))
+                    .advisors(SessionAdvisors.session(conversionId))
                     .tools(supportTools)
                     .call()
                     .responseEntity(AiSupportResponse.class);
@@ -95,7 +99,9 @@ public class CustomerSupportService {
                     UUID.randomUUID().toString(),
                      aiSupportResponse,
                     new TokenUsage(promptTokens, completionTokens, totalTokens),
-                    latency, false
+                    latency,
+                    false,
+                    conversionId
             );
 
         } catch (Exception exception) {
@@ -115,7 +121,7 @@ public class CustomerSupportService {
                     new AiSupportResponse("", "", "Our support assistant is temporarily unavailable. Please try again.", ""),
                     null,
                     latency,
-                    true
+                    true, conversionId
             );
         }
     }

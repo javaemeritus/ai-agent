@@ -9,7 +9,9 @@ public record CustomerChatResponse (
 
         Long latencyMs,
 
-        boolean fallback
+        boolean fallback,
+
+                String conversationId
 ) {
 }
 

@@ -4,5 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 
 public record CustomerChatRequest (
         @NotBlank String customerId,
-        @NotBlank String message
+        @NotBlank String message,
+        String conversationId
 ){}
